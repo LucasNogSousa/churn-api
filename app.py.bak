@@ -1,0 +1,41 @@
+from flask import Flask, request, jsonify
+import pandas as pd
+from lifetimes import BetaGeoFitter, GammaGammaFitter
+import numpy as np
+import os
+
+app = Flask(__name__)
+
+@app.route('/churn', methods=['POST'])
+def churn_analyze():
+    try:
+        data = request.json["data"]
+        df = pd.DataFrame(data)
+
+        # garante nomes corretos
+        df.columns = [c.lower().strip() for c in df.columns]
+
+        # Campos esperados:
+        # customer_id, frequency, recency, T, monetary_value
+
+        bgf = BetaGeoFitter()
+        bgf.fit(df['frequency'], df['recency'], df['t'])
+
+        ggf = GammaGammaFitter()
+        ggf.fit(df['frequency'], df['monetary_value'])
+
+        df["predicted_purchases_30d"] = bgf.conditional_expected_number_of_purchases_up_to_time(
+            30,
+            df['frequency'],
+            df['recency'],
+            df['t']
+        )
+
+        df["churn_score"] = 1 - np.tanh(df["predicted_purchases_30d"])
+
+        result = df.to_dict(orient="records")
+
+        return jsonify({"status": "success", "result": result})
+
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)})
